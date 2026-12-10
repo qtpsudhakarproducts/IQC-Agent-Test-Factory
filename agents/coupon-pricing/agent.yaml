@@ -1,0 +1,31 @@
+schema_version: "0.1"
+id: coupon-pricing
+name: Coupon Pricing Agent
+version: "1.0.0"
+description: Validates that valid coupons give the right discount and total.
+
+objective: objective.md
+
+acceptance_criteria:
+  source: docs/features/coupons.md
+  prefix: AC
+  ids: [AC-1, AC-2, AC-3, AC-7]
+
+capabilities:
+  allow: [browser, shared-page-objects]
+
+dependencies: [cart-validation]   # the cart must add up before coupon totals mean anything
+
+execution:
+  timeout: 10m
+  budget_usd: 2          # spending limit for one AI session (Claude Code); Copilot uses premium requests
+
+policies:
+  automation_changes: apply
+  investigate_failures: true
+
+evaluation:
+  allow_inconclusive: true
+
+ownership:
+  team: quality-engineering

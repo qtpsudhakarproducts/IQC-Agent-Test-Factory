@@ -1,0 +1,31 @@
+schema_version: "0.1"
+id: coupon-rejections
+name: Coupon Rejections Agent
+version: "1.0.0"
+description: Validates that invalid, expired and below-minimum coupons are rejected correctly.
+
+objective: objective.md
+
+acceptance_criteria:
+  source: docs/features/coupons.md
+  prefix: AC
+  ids: [AC-4, AC-5, AC-6]
+
+capabilities:
+  allow: [browser, shared-page-objects]
+
+dependencies: [cart-validation]
+
+execution:
+  timeout: 10m
+  budget_usd: 2          # spending limit for one AI session (Claude Code); Copilot uses premium requests
+
+policies:
+  automation_changes: apply
+  investigate_failures: true
+
+evaluation:
+  allow_inconclusive: true
+
+ownership:
+  team: quality-engineering

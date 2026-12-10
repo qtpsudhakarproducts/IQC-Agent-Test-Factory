@@ -1,0 +1,31 @@
+schema_version: "0.1"
+id: cart-validation
+name: Cart Validation Agent
+version: "1.0.0"
+description: Validates that the cart lists items and adds up the subtotal.
+
+objective: objective.md
+
+acceptance_criteria:
+  source: docs/features/cart.md
+  prefix: CART
+  ids: [CART-1, CART-2, CART-3, CART-4]
+
+capabilities:
+  allow: [browser, shared-page-objects]
+
+dependencies: []
+
+execution:
+  timeout: 10m
+  budget_usd: 2          # spending limit for one AI session (Claude Code); Copilot uses premium requests
+
+policies:
+  automation_changes: apply      # apply | propose: what ATF does with a change that passes the guards
+  investigate_failures: true     # ask the agent to classify failing tests (needs a provider)
+
+evaluation:
+  allow_inconclusive: true       # an uncovered criterion makes the agent inconclusive, not failed
+
+ownership:
+  team: quality-engineering

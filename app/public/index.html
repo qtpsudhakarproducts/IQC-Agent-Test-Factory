@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>IQC Shop · Checkout</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header><h1>IQC Shop</h1></header>
+  <main>
+    <section aria-labelledby="products-heading">
+      <h2 id="products-heading">Products</h2>
+      <ul class="products">
+        <li><span>Laptop bag</span><span>₹1000</span><button type="button" data-product="Laptop bag">Add Laptop bag</button></li>
+        <li><span>Wireless mouse</span><span>₹500</span><button type="button" data-product="Wireless mouse">Add Wireless mouse</button></li>
+        <li><span>USB cable</span><span>₹200</span><button type="button" data-product="USB cable">Add USB cable</button></li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="cart-heading" class="cart">
+      <h2 id="cart-heading">Your cart</h2>
+      <ul aria-label="Cart items" id="cart-items"></ul>
+      <dl>
+        <dt>Subtotal</dt><dd id="subtotal" data-testid="subtotal">₹0</dd>
+        <dt>Discount</dt><dd id="discount" data-testid="discount">₹0</dd>
+        <dt>Total</dt><dd id="total" data-testid="total">₹0</dd>
+      </dl>
+
+      <form id="coupon-form">
+        <label for="coupon">Coupon code</label>
+        <input id="coupon" name="coupon" autocomplete="off">
+        <button type="submit">Apply coupon</button>
+      </form>
+      <p role="status" id="coupon-message"></p>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

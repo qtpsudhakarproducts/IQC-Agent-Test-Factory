@@ -1,0 +1,16 @@
+body { font-family: "Segoe UI", system-ui, sans-serif; margin: 0; background: #f8fafc; color: #1e293b; }
+header { background: #1e3a8a; color: #fff; padding: 12px 32px; }
+header h1 { margin: 0; font-size: 1.4em; }
+main { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; padding: 32px; max-width: 1000px; }
+section { background: #fff; border-radius: 10px; padding: 20px 24px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.products { list-style: none; padding: 0; }
+.products li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
+button { background: #f97316; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; }
+dd { margin: 0; text-align: right; font-weight: 600; }
+#total { color: #1e3a8a; font-size: 1.3em; }
+form { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
+input { padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
+#coupon-message { min-height: 1.4em; }
+.error { color: #dc2626; }
+.ok { color: #16a34a; }

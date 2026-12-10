@@ -1,0 +1,32 @@
+# Agent Test Framework configuration (schema 0.1)
+
+agents_dir: agents
+
+# Started once before any agent runs (like a global setup fixture) and stopped at the end.
+environment:
+  start: node app/server.cjs
+  url: http://localhost:3000
+  ready_timeout: 20s
+
+# How many agents run at the same time.
+concurrency: 3
+
+# Who does the reasoning when an agent needs it: none | claude | copilot | command.
+# Override per run with --provider. With "none", agents only take the fast path (no AI).
+provider: none
+
+providers:
+  claude:
+    command: claude           # Claude Code CLI, run headless with -p
+    model: null               # e.g. claude-sonnet-4-5; null = the CLI default
+  copilot:
+    command: copilot          # GitHub Copilot CLI, run with -p
+    model: null
+  command:                    # any other agent CLI; {prompt_file} is replaced with the task file.
+                              # Set to the scripted test agent used by npm run test:framework.
+    command: node
+    args: [--import, tsx, atf/test/fake-agent.ts, "{prompt_file}"]
+
+# Which agent results fail the run (exit code 1).
+pipeline:
+  fail_on: [failed, error, blocked]
