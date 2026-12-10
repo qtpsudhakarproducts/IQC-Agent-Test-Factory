@@ -16,8 +16,9 @@ export function buildCommand(
   providerConfig: ProviderConfig,
   agent: Agent,
   promptFile: string,
+  cwd: string = ROOT,
 ): { cmd: string; args: string[] } {
-  const instruction = `Read the task in ${rel(promptFile)} and do it. Follow it exactly.`;
+  const instruction = `Read the task in ${rel(promptFile, cwd)} and do it. Follow it exactly.`;
   const { allow, deny } = toolsFor(providerName, agent);
 
   if (providerName === 'claude') {
@@ -34,7 +35,7 @@ export function buildCommand(
   }
   if (providerName === 'command') {
     if (!providerConfig.command) throw new Error('providers.command.command is not set in atf.config.yaml');
-    const args = (providerConfig.args || []).map((a) => String(a).replaceAll('{prompt_file}', rel(promptFile)));
+    const args = (providerConfig.args || []).map((a) => String(a).replaceAll('{prompt_file}', rel(promptFile, cwd)));
     return { cmd: providerConfig.command, args };
   }
   throw new Error(`Unknown provider "${providerName}". Use claude, copilot, command or none.`);
@@ -50,7 +51,7 @@ export interface SessionOutcome {
   error: string | null;
 }
 
-export async function runSession({ providerName, providerConfig, agent, prompt, sessionDir, timeoutMs, env }: {
+export async function runSession({ providerName, providerConfig, agent, prompt, sessionDir, timeoutMs, env, cwd = ROOT, task }: {
   providerName: ProviderName;
   providerConfig: ProviderConfig;
   agent: Agent;
@@ -58,16 +59,23 @@ export async function runSession({ providerName, providerConfig, agent, prompt, 
   sessionDir: string;
   timeoutMs: number;
   env: Record<string, string>;
+  /** Where the session runs: the repository, or a sandbox copy of it. */
+  cwd?: string;
+  task?: 'generate' | 'update' | 'investigate';
 }): Promise<SessionOutcome> {
   mkdirSync(sessionDir, { recursive: true });
-  const promptFile = join(sessionDir, 'task.md');
+  // The task file sits inside the session's working directory, so every CLI can read it.
+  const promptFile = join(cwd, '.atf-session', `${agent.id}-task.md`);
+  mkdirSync(join(cwd, '.atf-session'), { recursive: true });
   writeFileSync(promptFile, prompt);
-  const { cmd, args } = buildCommand(providerName, providerConfig, agent, promptFile);
+  writeFileSync(join(sessionDir, 'task.md'), prompt);
+  const model = (task && providerConfig.models?.[task]) || providerConfig.model;
+  const { cmd, args } = buildCommand(providerName, { ...providerConfig, model }, agent, promptFile, cwd);
 
   const shell = isWindows && providerName !== 'command';
   const finalArgs = shell ? args.map(winQuote) : args;
   const started = Date.now();
-  const res = await run(cmd, finalArgs, { cwd: ROOT, env: { ...process.env, ...env }, timeoutMs, shell });
+  const res = await run(cmd, finalArgs, { cwd, env: { ...process.env, ...env }, timeoutMs, shell });
   const transcriptFile = join(sessionDir, 'transcript.txt');
   writeFileSync(transcriptFile, `$ ${cmd} ${args.map((a) => JSON.stringify(a)).join(' ')}\n\n${res.output}`);
 

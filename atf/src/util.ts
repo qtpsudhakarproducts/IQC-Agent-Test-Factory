@@ -32,7 +32,7 @@ export function parseDuration(text: string | undefined, fallbackMs: number): num
 /** Forward-slash path relative to the repository root. */
 export const rel = (abs: string, root: string = ROOT): string => relative(root, abs).split(sep).join('/');
 
-const SKIP_DIRS = new Set(['node_modules', '.git', '.atf', 'test-results', 'playwright-report']);
+const SKIP_DIRS = new Set(['node_modules', '.git', '.atf', 'test-results', 'playwright-report', '.atf-session']);
 
 /** All files under dir (absolute paths), skipping build and run folders. */
 export function walk(dir: string, out: string[] = []): string[] {

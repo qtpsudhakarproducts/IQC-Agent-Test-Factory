@@ -3,14 +3,15 @@
 // such test passed. The agent's own claims are compared with this result, never used instead of it.
 import type { Agent, AgentStatus, Claims, CriterionResult, CriterionStatus, Evaluation, Execution } from './types';
 
-export function evaluate(agent: Agent, execution: Execution): Evaluation {
+export function evaluate(agent: Agent, execution: Execution, flakyCountsAs: 'passed' | 'inconclusive' = 'passed'): Evaluation {
   const tests = execution.tests || [];
   const criteria: CriterionResult[] = agent.criteria.map((c) => {
     const covering = tests.filter((t) => t.tags.includes(c.id));
     const ran = covering.filter((t) => t.status !== 'skipped');
     let status: CriterionStatus;
     if (ran.length === 0) status = 'inconclusive'; // no evidence either way
-    else if (ran.some((t) => t.status !== 'passed')) status = 'failed';
+    else if (ran.some((t) => t.status !== 'passed' && t.status !== 'flaky')) status = 'failed';
+    else if (flakyCountsAs === 'inconclusive' && ran.some((t) => t.status === 'flaky')) status = 'inconclusive';
     else status = 'passed';
     return {
       id: c.id,

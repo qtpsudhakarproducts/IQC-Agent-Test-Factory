@@ -14,12 +14,38 @@ export function writeReports(runDir: string, summary: RunSummary, results: Agent
 export function markdown(summary: RunSummary, results: AgentResult[]): string {
   const out: string[] = [];
   out.push(`# ATF run ${summary.run_id}`, '');
-  out.push(`Outcome: **${summary.outcome}** · provider: ${summary.provider} · concurrency: ${summary.concurrency} · ${secs(summary.duration_ms)}`, '');
+  out.push(`Outcome: **${summary.outcome}** · provider: ${summary.provider} · concurrency: ${summary.concurrency} · ${secs(summary.duration_ms)}${summary.branch ? ` · branch ${summary.branch}` : ''}`, '');
   out.push('| Agent | Path | Status | Criteria | Time |', '|---|---|---|---|---|');
   for (const r of results) {
     const c = r.criteria || [];
     const n = (s: string): number => c.filter((x) => x.status === s).length;
     out.push(`| ${r.agent_id} | ${r.path || '-'} | ${ICON[r.status || ''] || ''} ${r.status} | ${n('passed')} passed, ${n('failed')} failed, ${n('inconclusive')} uncovered | ${secs(r.duration_ms)} |`);
+  }
+  if (summary.selection) {
+    const sel = summary.selection;
+    out.push('', `## Selection: ${sel.mode}${sel.base ? ` (compared with ${sel.base})` : ''}`, '');
+    for (const [id, why] of Object.entries(sel.reasons)) out.push(`- **${id}**: ${why.join('; ')}`);
+    for (const [id, why] of Object.entries(sel.skipped)) out.push(`- ${id} skipped: ${why}`);
+  }
+  if (summary.shard) out.push('', `Shard ${summary.shard.index} of ${summary.shard.total}.`);
+  if (summary.clusters?.length) {
+    out.push('', '## Failure clusters', '', 'Failures with the same signature share one investigation; its verdict is applied to every member.', '');
+    out.push('| Cluster | Signature | Tests | Agents | Classification | Investigated by |', '|---|---|---|---|---|---|');
+    for (const c of summary.clusters) out.push(`| ${c.id} | \`${c.signature.replace(/\|/g, '\\|')}\` | ${c.tests} | ${c.agents.join(', ')} | ${c.classification} | ${c.representative || '-'} |`);
+    out.push('');
+    for (const c of summary.clusters) if (c.classification.startsWith('test-defect') && c.agents.length > 1 && c.representative) out.push(`> Cluster ${c.id}: the repair is in ${c.representative}'s tests. The other agents keep failing until the proposed shared fix is applied (atf proposals).`);
+  }
+  if (summary.bugs?.length) {
+    out.push('', '## Bug drafts', '');
+    for (const b of summary.bugs) out.push(`- ${b.id}: ${b.file}${b.issue ? ` (filed as ${b.issue})` : ''}`);
+  }
+  if (summary.flaky?.length) {
+    out.push('', '## Flaky tests', '');
+    for (const f of summary.flaky) out.push(`- ${f.agent}: ${f.test}${f.rate != null ? ` (flaky in ${Math.round(f.rate * 100)}% of recent runs)` : ''}`);
+  }
+  if (summary.cost) {
+    const c = summary.cost;
+    out.push('', `AI: ${c.sessions} session(s), $${c.usd.toFixed(3)}${c.denied ? `, ${c.denied} refused by governance` : ''}${Object.keys(c.by_team).length ? ` · by team: ${Object.entries(c.by_team).map(([t, v]) => `${t} ${v.sessions} / $${v.usd.toFixed(3)}`).join(', ')}` : ''}`);
   }
   if (summary.proposals?.length) {
     out.push('', '## Proposed changes to shared capabilities', '');
@@ -45,7 +71,7 @@ function agentSection(r: AgentResult): string[] {
   if (r.failures?.length) {
     out.push('Failures:');
     for (const f of r.failures) {
-      out.push(`- **${f.test}** → ${f.classification} (${f.source}): ${f.reason}${f.disputed ? ` _Disputed: ${f.disputed}_` : ''}`);
+      out.push(`- **${f.test}** → ${f.classification} (${f.source}${f.cluster ? `, cluster ${f.cluster}` : ''}): ${f.reason}${f.disputed ? ` _Disputed: ${f.disputed}_` : ''}`);
       const ev = (f.evidence || []).map((e) => e.path).join(', ');
       if (ev) out.push(`  - evidence: ${ev}`);
     }
@@ -106,6 +132,8 @@ small{color:#64748b}pre{background:#f8fafc;padding:8px;overflow:auto}</style></h
 <h1>ATF run ${badge(summary.outcome)}</h1>
 <p>${esc(summary.run_id)} · provider ${esc(summary.provider)} · concurrency ${summary.concurrency} · ${secs(summary.duration_ms)}</p>
 <table><tr><th>Agent</th><th>Path</th><th>Status</th><th>Time</th></tr>${summary.agents.map((a) => `<tr><td>${esc(a.id)}</td><td>${esc(a.path || '-')}</td><td>${badge(a.status)}</td><td>${secs(a.duration_ms)}</td></tr>`).join('')}</table>
+${(summary.clusters || []).length ? `<section><h2>Failure clusters</h2><table><tr><th>Cluster</th><th>Signature</th><th>Tests</th><th>Agents</th><th>Classification</th><th>Investigated by</th></tr>${(summary.clusters || []).map((c) => `<tr><td>${esc(c.id)}</td><td><code>${esc(c.signature)}</code></td><td>${c.tests}</td><td>${esc(c.agents.join(', '))}</td><td>${badge(c.classification === 'product-defect' ? 'failed' : 'inconclusive').replace(/>[^<]*</, `>${esc(c.classification)}<`)}</td><td>${esc(c.representative || '-')}</td></tr>`).join('')}</table></section>` : ''}
+${summary.cost ? `<p>AI: ${summary.cost.sessions} session(s), $${summary.cost.usd.toFixed(3)}${summary.cost.denied ? `, ${summary.cost.denied} refused by governance` : ''}</p>` : ''}
 ${(summary.proposals || []).length ? `<section><h2>Proposed changes to shared capabilities</h2><ul>${(summary.proposals || []).map((p) => `<li><b>${esc(p.target)}</b>: ${p.variants.map((v) => `${esc(v.agents.join(' + '))} <small>(${esc(v.files.join(', '))})</small>`).join(' / ')}</li>`).join('')}</ul></section>` : ''}
 ${cards}</body></html>`;
 }

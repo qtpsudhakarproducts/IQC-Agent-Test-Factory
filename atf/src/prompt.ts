@@ -50,7 +50,9 @@ export function buildPrompt(agent: Agent, task: Task, ctx: { reason?: string; fa
     ? `## Your output file
 Write JSON to ${ctx.outputFile}:
 { "failures": [ { "test": "<exact test title>", "classification": "product-defect|test-defect|environment", "reason": "<one sentence>", "changed": true|false } ],
-  "notes": "<questions or decisions for the QA engineer, if any>" }`
+  "clusters": [ { "id": "<cluster id>", "classification": "product-defect|test-defect|environment", "reason": "<one sentence that is true for every test in the cluster, including other agents'>" } ],
+  "notes": "<questions or decisions for the QA engineer, if any>" }
+A cluster's verdict is about the failure ATF reported (before any repair you made). If a repair reveals a different failure, say so in that test's reason and in notes; ATF classifies the new failure itself.`
     : `## Your claims file
 Write JSON to ${ctx.outputFile}:
 { "criteria": [ { "id": "<criterion id>", "status": "passed|failed|inconclusive", "tests": ["<test title>"] } ], "notes": "<questions or decisions for the QA engineer, if any>" }

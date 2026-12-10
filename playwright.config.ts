@@ -10,7 +10,8 @@ export default defineConfig({
   testMatch: '**/internal/tests/**/*.spec.ts',
   outputDir,
   fullyParallel: true,
-  retries: 0,
+  timeout: Number(process.env.ATF_TEST_TIMEOUT || 30_000),
+  retries: Number(process.env.ATF_RETRIES || 0), // ATF sets this from flaky.retries
   reporter: [['json', { outputFile: jsonReport }], ['list']],
   use: {
     baseURL: process.env.ATF_BASE_URL || 'http://localhost:3000',

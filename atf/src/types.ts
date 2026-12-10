@@ -10,6 +10,22 @@ export interface ProviderConfig {
   command?: string | null;
   args?: string[];
   model?: string | null;
+  /** A model per task, e.g. a cheaper one for investigate. Falls back to model. */
+  models?: Partial<Record<'generate' | 'update' | 'investigate', string>>;
+}
+
+export interface BranchRule {
+  /** Branch name glob, e.g. main, release/*, * */
+  match: string;
+  automation_changes?: 'apply' | 'propose';
+  investigate_failures?: boolean;
+}
+
+export interface Governance {
+  max_cost_usd_per_run?: number;
+  max_sessions_per_run?: number;
+  teams?: Record<string, { max_cost_usd_per_run?: number; max_sessions_per_run?: number }>;
+  branches?: BranchRule[];
 }
 
 export interface AtfConfig {
@@ -22,6 +38,20 @@ export interface AtfConfig {
   pipeline: { fail_on: AgentStatus[] };
   /** Paths the quality gates do not watch (tools that write while agents run). */
   ignore_paths: string[];
+  /** lock: AI sessions take turns in the repository. sandbox: each session works in its own copy, in parallel. */
+  isolation: 'lock' | 'sandbox';
+  /** working-tree: applied test changes stay in the checkout. pull-request: each agent's changes go to a branch and a PR. */
+  output: { mode: 'working-tree' | 'pull-request'; base?: string; remote?: string };
+  flaky: { retries: number; counts_as: 'passed' | 'inconclusive'; quarantine_rate: number; window: number };
+  triage: { cluster: boolean };
+  bugs: { draft: boolean; file: 'none' | 'jira'; jira_project?: string; issue_type?: string };
+  history: { path: string };
+  selection: { unmatched: 'all' | 'none'; always: string[] };
+  governance: Governance;
+  spec_sources: {
+    jira?: { base_url_env?: string; email_env?: string; token_env?: string; field?: string };
+    testrail?: { base_url_env?: string; user_env?: string; key_env?: string; project_id?: number };
+  };
 }
 
 /** agent.yaml after defaults are applied. */
@@ -35,10 +65,12 @@ export interface AgentDefinition {
   acceptance_criteria: { source: string; prefix: string; ids: string[] };
   capabilities: { allow: string[] };
   dependencies: string[];
+  /** Paths (globs) of the app this agent validates; a change there selects it with --affected. */
+  watch: string[];
   execution: { timeout: string; budget_usd?: number };
   policies: { automation_changes: 'apply' | 'propose'; investigate_failures: boolean };
   evaluation: { allow_inconclusive: boolean };
-  ownership: { team?: string; person?: string };
+  ownership: { team?: string; person?: string; github?: string };
 }
 
 export interface Criterion {
@@ -75,7 +107,7 @@ export interface TestResult {
   file: string;
   line: number;
   tags: string[];
-  status: string; // passed | failed | timedOut | skipped | interrupted
+  status: string; // passed | failed | flaky | timedOut | skipped | interrupted
   error: string | null;
   duration: number;
   evidence: Evidence[];
@@ -111,6 +143,7 @@ export interface Claims {
 
 export interface Investigation {
   notes?: string;
+  clusters?: { id: string; classification: Classification; reason?: string }[];
   failures?: { test: string; classification: Classification; reason?: string; changed?: boolean }[];
 }
 
@@ -128,7 +161,10 @@ export interface FailureReport extends Verdict {
   tags: string[];
   error: string;
   evidence: Evidence[];
-  source: 'atf' | 'agent' | 'memory';
+  source: 'atf' | 'agent' | 'memory' | 'cluster';
+  /** Failure cluster key: failures with the same key share one cause and one investigation. */
+  signature?: string;
+  cluster?: string;
   disputed?: string;
   atf?: Classification;
 }
@@ -197,6 +233,8 @@ export interface AgentResult {
   automation_change?: { attempted: boolean; applied: string[]; proposed: string[]; reverted: Reverted[] };
   unsupported_claims?: { id: string; claimed: string; observed: string }[];
   warnings: string[];
+  /** Tests that failed and then passed on a retry in this run. */
+  flaky?: string[];
   /** What the agent wrote for a person: questions, decisions, observations. */
   notes?: { session: string; text: string }[];
   sessions?: SessionRecord[];
@@ -224,15 +262,56 @@ export interface RunSummary {
   counts: Record<string, number>;
   outcome: 'passed' | 'failed';
   proposals?: { target: string; variants: { hash: string; agents: string[]; files: string[] }[] }[];
+  clusters?: { id: string; signature: string; agents: string[]; tests: number; classification: string; representative?: string }[];
+  bugs?: { id: string; file: string; issue?: string }[];
+  selection?: { mode: 'all' | 'affected' | 'manual' | 'shard'; base?: string; reasons: Record<string, string[]>; skipped: Record<string, string> };
+  shard?: { index: number; total: number };
+  cost?: { usd: number; sessions: number; by_team: Record<string, { usd: number; sessions: number }>; denied: number };
+  branch?: string;
+  flaky?: { agent: string; test: string; rate?: number }[];
 }
 
 /** Messages between the scheduler and an agent worker. */
 export type ToWorker =
-  | { type: 'start'; agentId: string; runId: string; runDir: string; providerName: ProviderName; baseURL?: string }
-  | { type: 'lock-granted' };
+  | { type: 'start'; agentId: string; runId: string; runDir: string; providerName: ProviderName; baseURL?: string; branch?: string }
+  | { type: 'lock-granted' }
+  | ToWorkerTriage;
 
 export type FromWorker =
   | { type: 'event'; event: AtfEvent }
   | { type: 'lock-request' }
   | { type: 'lock-release' }
-  | { type: 'result'; result: AgentResult };
+  | { type: 'result'; result: AgentResult }
+  | FromWorkerTriage;
+
+/** A failure as the worker reports it to the scheduler for clustering, before classification. */
+export interface FreshFailure {
+  agent: string;
+  test: string;
+  file: string;
+  line: number;
+  error: string;
+  signature: string;
+  evidence: Evidence[];
+  /** ATF's own classification, used when no agent investigates. */
+  atf: Verdict;
+}
+
+export interface ClusterVerdict {
+  classification: Classification;
+  reason: string;
+  cluster: string;
+  representative: string;
+}
+
+/** Messages for the clustered triage protocol and session control. */
+export type ToWorkerTriage =
+  | { type: 'investigate'; clusters: { id: string; signature: string; members: FreshFailure[] }[] }
+  | { type: 'finalize'; verdicts: Record<string, ClusterVerdict> }
+  | { type: 'session-grant'; ok: boolean; reason?: string };
+
+export type FromWorkerTriage =
+  | { type: 'evaluated'; agent: string; fresh: FreshFailure[]; prelim: AgentStatus; canInvestigate: boolean }
+  | { type: 'investigated'; agent: string; verdicts: Record<string, { classification: Classification; reason: string }>; clusters?: Record<string, { classification: Classification; reason: string }> }
+  | { type: 'session-request'; task: string; team?: string }
+  | { type: 'session-done'; cost_usd?: number };

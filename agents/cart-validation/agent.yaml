@@ -16,6 +16,9 @@ capabilities:
 
 dependencies: []
 
+# The part of the app this agent validates: a change there selects it with --affected.
+watch: [app/public/**]
+
 execution:
   timeout: 10m
   budget_usd: 2          # spending limit for one AI session (Claude Code); Copilot uses premium requests
@@ -29,3 +32,4 @@ evaluation:
 
 ownership:
   team: quality-engineering
+  # github: '@your-org/qa-team'   # for CODEOWNERS (atf codeowners --write)

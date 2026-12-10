@@ -11,10 +11,13 @@ A person (the QA engineer) owns the spec and every decision ATF cannot make.
 - Agents: `agents/<id>/` with `agent.yaml`, `objective.md`, `internal/tests/` and `atf.lock.json`
 - Shared capabilities for every agent: `shared/` (page object and fixture)
 - The framework: `atf/src/` (TypeScript, run with tsx: `npm run atf -- <command>`)
-- Run output (not committed): `.atf/runs/<run-id>/`
+- Run output (not committed): `.atf/runs/<run-id>/`; history and dashboard: `.atf/history/`, `.atf/dashboard/`
+- Enterprise features and their limits: `docs/enterprise.md`
 
 ## When you are an agent run by ATF
 - Change files only in your own `agents/<id>/internal/` folder. ATF reverts anything else.
+- To change `shared/`, write the whole proposed file under `agents/<id>/internal/proposals/<path>`.
+- When ATF asks you to investigate a cluster, give a verdict for the whole cluster too: it is applied to other agents.
 - Expected values come from the spec, never from what the app shows today.
 - Tag every test with the criterion it covers, for example `{ tag: '@AC-2' }`.
 - Import `test` and `expect` from `shared/fixtures`; drive the page through the shared page object.

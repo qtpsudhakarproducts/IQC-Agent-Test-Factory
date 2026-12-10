@@ -1,4 +1,4 @@
-# Agentic-Test: Agent Test Framework (ATF) prototype
+# Agentic-Test: Agent Test Framework (ATF) 0.2
 
 A test framework runs tests. **ATF runs agents, and the agents own the tests.**
 
@@ -128,6 +128,23 @@ agent (`atf/test/fake-agent.ts`) as the provider, and checks that ATF:
 
 The real providers were not run in this repository's CI: they need a signed-in `claude` or `copilot`.
 
+## Enterprise features (0.2)
+
+Sharding with `--shard i/n` and `atf merge`; parallel AI sessions in sandboxes; test changes as
+pull requests per agent; failure clusters across agents (one investigation per root cause);
+flaky-test detection and history; bug drafts per cluster (optionally filed to Jira); `--affected`
+selection from the git diff; budgets, a model per task and branch rules; specs from files, Jira or
+TestRail; a dashboard; and `atf ci init github`. See `docs/enterprise.md`.
+
+```bash
+npm run atf -- run --parallel --affected --base origin/main     # only what a change can affect
+npm run atf -- run --parallel --shard 1/4 --no-history          # one CI machine's share
+npm run atf -- merge .atf/runs/<shard-1> .atf/runs/<shard-2> --history
+npm run atf -- dashboard                                        # .atf/dashboard/index.html
+npm run atf -- sync-spec                                        # fetch jira:/testrail: specs
+npm run atf -- ci init github --shards 4 --provider claude
+```
+
 ## Evaluation
 
 `docs/evaluation.md` has the results of lab runs with real agent sessions: consistency over three
@@ -136,5 +153,4 @@ with the AI-native setup.
 
 ## Status
 
-Prototype 0.1. Not done yet: worktree isolation (AI sessions take turns under a write lock),
-applying shared proposals, change-aware selection (`--affected`) and a dashboard.
+0.2. Limits are listed at the end of `docs/enterprise.md`.

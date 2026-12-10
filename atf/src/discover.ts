@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import AjvModule from 'ajv';
 import { ROOT, readYaml, readText, rel, walk, sha256, readJson, writeJson } from './util';
 import { loadCriteria } from './spec';
+import { isRemoteSource, specPath } from './specsources';
 import type { Agent, AgentDefinition, AtfConfig, Criterion, Plan } from './types';
 
 const schema = readJson(new URL('../schema/agent.schema.json', import.meta.url));
@@ -15,6 +16,7 @@ const AGENT_DEFAULTS: Omit<AgentDefinition, 'schema_version' | 'id' | 'name' | '
   description: '',
   capabilities: { allow: ['browser', 'shared-page-objects'] },
   dependencies: [],
+  watch: [],
   execution: { timeout: '10m' },
   policies: { automation_changes: 'propose', investigate_failures: true },
   evaluation: { allow_inconclusive: true },
@@ -58,10 +60,13 @@ export function discover(config: AtfConfig): { agents: Agent[]; errors: string[]
     const objectiveFile = join(dir, def.objective);
     if (!existsSync(objectiveFile)) errors.push(`${where}: objective file ${def.objective} not found`);
 
-    const specFile = join(root, def.acceptance_criteria.source);
+    const specFile = specPath(def.acceptance_criteria.source, root);
     const criteria: Criterion[] = [];
-    if (!existsSync(specFile)) errors.push(`${where}: spec ${def.acceptance_criteria.source} not found`);
-    else {
+    if (!existsSync(specFile)) {
+      errors.push(isRemoteSource(def.acceptance_criteria.source)
+        ? `${where}: spec ${def.acceptance_criteria.source} is not synced yet (run: atf sync-spec)`
+        : `${where}: spec ${def.acceptance_criteria.source} not found`);
+    } else {
       const all = loadCriteria(specFile, def.acceptance_criteria.prefix);
       for (const id of def.acceptance_criteria.ids) {
         const c = all.find((x) => x.id === id);
@@ -194,4 +199,17 @@ export function planPath(agent: Agent): Plan {
     reason: editedByHand ? 'spec unchanged; tests edited outside ATF since verification' : 'verified for the current spec',
     unverified: editedByHand,
   };
+}
+
+/** The spec source of every agent.yaml, read without full discovery (remote specs may not be synced yet). */
+export function agentSources(config: AtfConfig): string[] {
+  const agentsDir = join(config.root || ROOT, config.agents_dir);
+  if (!existsSync(agentsDir)) return [];
+  const out: string[] = [];
+  for (const name of readdirSync(agentsDir)) {
+    const file = join(agentsDir, name, 'agent.yaml');
+    if (!existsSync(file)) continue;
+    try { const s = readYaml(file)?.acceptance_criteria?.source; if (s) out.push(String(s)); } catch { /* reported by discover */ }
+  }
+  return out;
 }

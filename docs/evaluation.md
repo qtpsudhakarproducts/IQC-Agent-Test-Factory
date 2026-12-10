@@ -88,3 +88,19 @@ rules (the ₹500 boundary, rounding) are decided up front. One session also kee
 **Conclusion:** ATF does not replace the AI-native layers. It runs on them: the spec, the shared page
 objects, AGENTS.md and the quality gates are what keep the agents consistent. ATF adds the runtime
 (scheduling, judgement, enforcement and memory), so validation can run unattended.
+
+## 0.2: clustering across agents, with a real Claude session
+
+Setup: the button "Apply coupon" renamed "Apply", `isolation: sandbox`, the handoff provider.
+
+| | Before 0.2 (lab run e2) | 0.2 (lab run u2) |
+|---|---|---|
+| Failing tests from the rename | 8, in 2 agents | 8, in 2 agents |
+| AI sessions | 2 (one per agent), 111s | 1 for the cluster, 65s |
+| Repairs | The same helper copied into both agents | One repair in the investigating agent plus one proposal for `shared/` |
+| Verdict for the other agent | Its own investigation | The cluster-level reason, with no session of its own |
+| SAVE10 bug | Reported per agent | One bug draft for the cluster |
+
+Found and fixed during this run:
+- The verdict passed on to the other agent was one test's reason, which described the SAVE10 values. Agents now give a verdict for the whole cluster.
+- The sandbox had no evidence folder, so the agent could not open traces. The run's evidence is now copied in.

@@ -1,4 +1,4 @@
-# Agent Test Framework configuration (schema 0.1)
+# Agent Test Framework configuration (schema 0.2)
 
 agents_dir: agents
 
@@ -8,7 +8,7 @@ environment:
   url: http://localhost:3000
   ready_timeout: 20s
 
-# How many agents run at the same time.
+# How many agents run at the same time on this machine (use --shard to spread over machines).
 concurrency: 3
 
 # Who does the reasoning when an agent needs it: none | claude | copilot | command.
@@ -19,6 +19,7 @@ providers:
   claude:
     command: claude           # Claude Code CLI, run headless with -p
     model: null               # e.g. claude-sonnet-4-5; null = the CLI default
+    models: {}                # a model per task, e.g. { investigate: claude-haiku-4-5, generate: claude-sonnet-4-5 }
   copilot:
     command: copilot          # GitHub Copilot CLI, run with -p
     model: null
@@ -26,6 +27,60 @@ providers:
                               # Set to the scripted test agent used by npm run test:framework.
     command: node
     args: [--import, tsx, atf/test/fake-agent.ts, "{prompt_file}"]
+
+# lock: AI sessions take turns in the repository (simple, one machine).
+# sandbox: each session works in its own copy, in parallel; only changes that pass the gates come back.
+isolation: lock
+
+# working-tree: accepted test changes stay in the checkout.
+# pull-request: each agent's accepted changes go to a branch atf/<agent>/<run> and a pull request
+# (needs GITHUB_TOKEN; CODEOWNERS picks the reviewers).
+output:
+  mode: working-tree
+  base: main
+  remote: origin
+
+# Failed tests are retried; one that passes on a retry is flaky (recorded, never skipped by ATF).
+flaky:
+  retries: 1
+  counts_as: passed           # or inconclusive: a flaky pass does not prove a criterion
+  quarantine_rate: 0.2        # flaky in 20% of recent runs: listed as a quarantine candidate
+  window: 20
+
+# Failures with the same signature (same element, same kind) across agents share one investigation.
+triage:
+  cluster: true
+
+# One bug draft per product-defect cluster, in the run folder. file: jira files it once (bugs.jira_project).
+bugs:
+  draft: true
+  file: none
+  # jira_project: SHOP
+
+# Run history (flaky rates, shard balancing, dashboard). In CI, keep it in the Actions cache.
+history:
+  path: .atf/history
+
+# --affected: what to do with a changed file no rule maps to an agent (all is the safe default).
+selection:
+  unmatched: all
+  always: []                  # agents selected on every run
+
+# Budgets and branch rules. A branch rule can only make an agent stricter.
+governance: {}
+#  max_cost_usd_per_run: 20
+#  max_sessions_per_run: 30
+#  teams:
+#    quality-engineering: { max_cost_usd_per_run: 10 }
+#  branches:
+#    - { match: main, automation_changes: propose }
+#    - { match: release/*, automation_changes: propose, investigate_failures: false }
+
+# Where acceptance criteria can live besides files: jira:<KEY> or testrail:section/<id> in agent.yaml.
+# Credentials come from these environment variables.
+spec_sources:
+  jira: { base_url_env: JIRA_BASE_URL, email_env: JIRA_EMAIL, token_env: JIRA_API_TOKEN, field: description }
+  testrail: { base_url_env: TESTRAIL_URL, user_env: TESTRAIL_USER, key_env: TESTRAIL_API_KEY }
 
 # Paths the quality gates ignore: files other tools write while agents run (logs, caches).
 # Everything else an AI session changes outside its agent's folder is reverted.

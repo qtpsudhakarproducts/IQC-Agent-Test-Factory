@@ -19,7 +19,7 @@ function playwrightCli(): string {
  */
 export async function runAgentTests(
   agent: Agent,
-  { outDir, baseURL, timeoutMs }: { outDir: string; baseURL?: string; timeoutMs: number },
+  { outDir, baseURL, timeoutMs, retries = 0 }: { outDir: string; baseURL?: string; timeoutMs: number; retries?: number },
 ): Promise<Execution> {
   mkdirSync(outDir, { recursive: true });
   const reportFile = join(outDir, 'playwright-report.json');
@@ -29,6 +29,7 @@ export async function runAgentTests(
     ATF_OUTPUT_DIR: join(outDir, 'artifacts'),
     ATF_JSON_REPORT: reportFile,
     ATF_BASE_URL: baseURL || '',
+    ATF_RETRIES: String(retries),
     FORCE_COLOR: '0',
   };
   const args = [playwrightCli(), 'test', rel(agent.testsDir), '--config', 'playwright.config.ts'];
@@ -39,7 +40,9 @@ export async function runAgentTests(
   if (!report) {
     return { ok: false, tests: [], reportFile, logFile, exitCode: code, error: timedOut ? 'Playwright timed out' : `Playwright produced no report (exit ${code})` };
   }
-  const tests = flatten(report);
+  // Playwright reports files relative to its test folder; ATF uses paths relative to the repository.
+  const testRoot: string = report.config?.rootDir || join(ROOT, 'agents');
+  const tests = flatten(report).map((t) => ({ ...t, file: rel(isAbsolute(t.file) ? t.file : join(testRoot, t.file)) }));
   const loadErrors: string[] = (report.errors || []).map((e: any) => e.message || String(e));
   return { ok: loadErrors.length === 0, tests, reportFile, logFile, error: loadErrors.join('\n') || null, exitCode: code };
 }
@@ -52,8 +55,10 @@ function flatten(report: any): TestResult[] {
       for (const t of spec.tests || []) {
         const results = t.results || [];
         const last = results[results.length - 1] || {};
-        const status = last.status || (t.status === 'skipped' ? 'skipped' : 'unknown');
-        const error = (last.errors || []).map((e: any) => stripAnsi(e.message || '')).join('\n') || null;
+        // Playwright marks a test that failed and then passed on a retry as "flaky".
+        const status = t.status === 'flaky' ? 'flaky' : last.status || (t.status === 'skipped' ? 'skipped' : 'unknown');
+        const firstError = (results.find((r: any) => r.status !== 'passed')?.errors || []);
+        const error = (status === 'flaky' ? firstError : last.errors || []).map((e: any) => stripAnsi(e.message || '')).join('\n') || null;
         const evidence = (last.attachments || [])
           .filter((a: any) => a.path)
           .map((a: any) => ({ name: a.name, path: isAbsolute(a.path) ? rel(a.path) : a.path }));

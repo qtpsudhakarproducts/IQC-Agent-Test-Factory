@@ -123,7 +123,7 @@ export function untracedValues(source: string, specText: string): string[] {
 export function enforce(
   agent: Agent,
   changes: FileChange[],
-  { specText, mode = 'apply' }: { specText: string; mode?: 'apply' | 'propose' },
+  { specText, mode = 'apply', root = ROOT }: { specText: string; mode?: 'apply' | 'propose'; root?: string },
 ): GuardResult {
   const own = `${agent.relDir}/internal/`;
   const ids = agent.criteria.map((c) => c.id);
@@ -145,7 +145,7 @@ export function enforce(
       }
     }
     if (reasons.length) {
-      revert(ch);
+      revert(ch, root);
       result.reverted.push({ path: ch.path, kind: ch.kind, reasons });
     } else if (mode === 'propose') {
       // Kept in the working tree for a person to review, but not trusted: ATF does not record it

@@ -7,7 +7,17 @@ import { discover, planPath, automationFiles, readLock, writeLock, fingerprint, 
 import { CAPABILITIES } from './capabilities';
 import { runAgents } from './scheduler';
 import { collectProposals } from './proposals';
-import type { AtfEvent, ProviderName } from './types';
+import { agentSources } from './discover';
+import { syncSpecs, isRemoteSource } from './specsources';
+import { changedFiles, selectAffected } from './selection';
+import { planShards, parseShard } from './shard';
+import { agentDurations } from './history';
+import { mergeRuns } from './merge';
+import { buildDashboard } from './dashboard';
+import { githubWorkflow, codeowners } from './ci';
+import { currentBranch, branchRule } from './governance';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import type { Agent, AtfEvent, ProviderName, RunSummary } from './types';
 
 interface Flags {
   _: string[];
@@ -16,6 +26,9 @@ interface Flags {
   provider?: string | boolean;
   parallel?: string | boolean;
   run?: string | boolean;
+  base?: string | boolean;
+  shard?: string | boolean;
+  shards?: string | boolean;
   [key: string]: unknown;
 }
 
@@ -35,9 +48,26 @@ const commands: Record<string, () => void | Promise<void>> = {
   approve: cmdApprove,
   proposals: cmdProposals,
   capabilities: cmdCapabilities,
+  'sync-spec': cmdSyncSpec,
+  merge: cmdMerge,
+  dashboard: cmdDashboard,
+  ci: cmdCi,
+  codeowners: cmdCodeowners,
   help: cmdHelp,
 };
+// Remote specs (Jira, TestRail) are fetched before anything reads the agents.
+if (['discover', 'list', 'validate', 'plan', 'inspect', 'run', 'approve', 'sync-spec'].includes(command)) await syncRemoteSpecs(command === 'sync-spec');
 await (commands[command] || cmdHelp)();
+
+async function syncRemoteSpecs(verbose: boolean): Promise<void> {
+  const sources = agentSources(config).filter(isRemoteSource);
+  if (!sources.length) { if (verbose) console.log('No remote spec sources: every agent reads a spec file in the repository.'); return; }
+  const { synced, errors } = await syncSpecs(config, sources);
+  if (verbose || errors.length) for (const s of synced) console.log(`Synced ${s}`);
+  for (const e of errors) console.error(`Could not sync ${e}. Using the cached copy if there is one.`);
+}
+
+function cmdSyncSpec() { /* the work happens in syncRemoteSpecs */ }
 
 function parseFlags(args: string[]): Flags {
   const out: Flags = { _: [] };
@@ -47,7 +77,7 @@ function parseFlags(args: string[]): Flags {
     const [k, v] = a.slice(2).split('=');
     const next = args[i + 1];
     if (v !== undefined) out[k] = v;
-    else if (next && !next.startsWith('--') && ['agent', 'provider', 'parallel', 'run'].includes(k) && !(k === 'parallel' && isNaN(Number(next)))) { out[k] = next; i++; }
+    else if (next && !next.startsWith('--') && ['agent', 'provider', 'parallel', 'run', 'base', 'shard', 'shards'].includes(k) && !(k === 'parallel' && isNaN(Number(next)))) { out[k] = next; i++; }
     else out[k] = true;
     if (k === 'agent') out.agents = [...(out.agents || []), String(out[k])];
   }
@@ -116,27 +146,52 @@ function cmdInspect() {
 async function cmdRun() {
   const agents = load();
   const wanted = flags.agents?.length ? flags.agents : null;
-  const selected = wanted ? agents.filter((a) => wanted.includes(a.id)) : agents;
-  if (wanted && selected.length !== wanted.length) { console.error(`Unknown agent in: ${wanted.join(', ')}`); process.exit(1); }
+  let selected: Agent[] = agents;
+  let selection: RunSummary['selection'] = { mode: 'all', reasons: Object.fromEntries(agents.map((a) => [a.id, ['full run']])), skipped: {} };
+  if (wanted) {
+    selected = agents.filter((a) => wanted.includes(a.id));
+    if (selected.length !== wanted.length) { console.error(`Unknown agent in: ${wanted.join(', ')}`); process.exit(1); }
+    selection = { mode: 'manual', reasons: Object.fromEntries(selected.map((a) => [a.id, ['named with --agent']])), skipped: {} };
+  } else if (flags.affected) {
+    const base = typeof flags.base === 'string' ? flags.base : config.output.base ? `origin/${config.output.base}` : 'origin/main';
+    let files: string[];
+    try { files = changedFiles(base); } catch (e) { console.error(`--affected: cannot compare with ${base} (${(e as Error).message.split('\n')[0]}). Running every agent.`); files = ['<unknown change>']; }
+    const sel = selectAffected(agents, files, config);
+    selected = sel.selected;
+    selection = { mode: 'affected', base, reasons: sel.reasons, skipped: sel.skipped };
+    console.log(`Changed files since ${base}: ${files.length}. Selected ${selected.length} of ${agents.length} agent(s).`);
+    for (const [id, why] of Object.entries(sel.reasons)) console.log(`  ${id}: ${why[0]}${why.length > 1 ? ` (+${why.length - 1} more)` : ''}`);
+  }
+  let shard: { index: number; total: number } | undefined;
+  if (typeof flags.shard === 'string') {
+    shard = parseShard(flags.shard);
+    const plan = planShards(selected, shard.total, agentDurations(config));
+    selected = plan[shard.index - 1];
+    console.log(`Shard ${shard.index}/${shard.total}: ${selected.map((a) => a.id).join(', ') || 'no agents'}`);
+  }
   const providerName = (typeof flags.provider === 'string' ? flags.provider : config.provider || 'none') as ProviderName;
   const concurrency = flags.parallel === true ? config.concurrency : flags.parallel ? Number(flags.parallel) : 1;
+  const branch = currentBranch();
+  const rule = branchRule(config, branch);
 
-  console.log(`ATF: running ${selected.length} agent(s) · provider ${providerName} · concurrency ${concurrency}\n`);
+  console.log(`ATF: running ${selected.length} agent(s) · provider ${providerName} · concurrency ${concurrency} · isolation ${config.isolation} · branch ${branch}${rule ? ` (rule ${rule.match})` : ''}\n`);
+  if (!selected.length) { console.log('Nothing to run.'); process.exit(0); }
   const t0 = Date.now();
   const onEvent = (e: AtfEvent): void => {
     const t = ((Date.parse(e.at) - t0) / 1000).toFixed(1).padStart(6);
-    if (!e.agent) return console.log(`${t}s  [environment] ${e.detail}`);
+    if (!e.agent) return console.log(`${t}s  [${e.state === 'environment' ? 'environment' : e.state}] ${e.detail}`);
     const extra = e.state === 'planning' ? `${e.path}: ${e.reason}`
       : e.state === 'completed' ? `${e.status}${e.reason ? ` (${e.reason})` : ''}`
       : e.state === 'guard' ? `reverted ${e.reverted}: ${e.reasons.join('; ')}`
-      : e.state === 'investigating' && e.skipped ? `skipped: ${e.reason}`
+      : e.state === 'triage' && e.skipped ? `skipped: ${e.reason}`
+      : e.state === 'session-refused' ? `${e.task} refused: ${e.reason}`
       : e.state === 'preparing' || e.state === 'investigating' ? `${e.task} with ${e.provider}`
       : e.state === 'executing' ? (e.rerun ? 'rerun after repair' : 'running tests, no AI')
       : e.state === 'evaluating' ? `${e.tests} test(s) against the acceptance criteria` : '';
     console.log(`${t}s  [${e.agent}] ${e.state}${extra ? ` · ${extra}` : ''}`);
   };
 
-  const { runDir, summary, results } = await runAgents({ config, agents, selected, providerName, concurrency, onEvent });
+  const { runDir, summary, results } = await runAgents({ config, agents, selected, providerName, concurrency, onEvent, selection, shard, history: !flags['no-history'] });
 
   console.log(`\nResults (${(summary.duration_ms / 1000).toFixed(1)}s):`);
   for (const r of results) {
@@ -154,8 +209,57 @@ async function cmdRun() {
     for (const v of r.automation_change?.reverted || []) console.log(`      reverted by ATF: ${v.path} (${v.reasons.join('; ')})`);
     if (r.notes?.length) console.log(`      ${r.notes.length} note(s) from the agent for the QA engineer: see the report`);
   }
+  printRunFooter(summary, runDir);
+}
+
+function printRunFooter(summary: RunSummary, runDir: string): void {
+  if (summary.clusters?.length) {
+    console.log(`\nFailure clusters: ${summary.clusters.length}`);
+    for (const c of summary.clusters) console.log(`  ${c.id} ${c.classification.padEnd(15)} ${c.tests} test(s) in ${c.agents.join(', ')}${c.representative ? ` · investigated by ${c.representative}` : ''} · ${c.signature}`);
+  }
+  if (summary.bugs?.length) console.log(`Bug drafts: ${summary.bugs.map((b) => b.file + (b.issue ? ` (${b.issue})` : '')).join(', ')}`);
+  if (summary.flaky?.length) console.log(`Flaky: ${summary.flaky.map((f) => `${f.agent}: ${f.test}`).join('; ')}`);
+  if (summary.cost && (summary.cost.sessions || summary.cost.denied)) console.log(`AI sessions: ${summary.cost.sessions} ($${summary.cost.usd.toFixed(3)})${summary.cost.denied ? ` · ${summary.cost.denied} refused by governance` : ''}`);
+  const prs = readJson<{ agent: string; url?: string; error?: string; branch: string }[]>(join(runDir, 'pull-requests.json'));
+  for (const p of prs || []) console.log(`Pull request for ${p.agent}: ${p.url || `${p.branch} (${p.error})`}`);
   console.log(`\nRun ${summary.outcome.toUpperCase()}. Report: ${rel(join(runDir, 'report.md'))} (and report.html)`);
   process.exit(summary.outcome === 'passed' ? 0 : 1);
+}
+
+function cmdMerge() {
+  const dirs = flags._;
+  if (!dirs.length) { console.error('Usage: atf merge <run-folder>... [--history]'); process.exit(1); }
+  const reg = discover(config);
+  const { runDir, summary } = mergeRuns(dirs.map((d) => join(ROOT, d)), config, reg.agents, { history: Boolean(flags.history) });
+  console.log(`Merged ${dirs.length} run folder(s): ${summary.agents.length} agent(s).`);
+  printRunFooter(summary, runDir);
+}
+
+function cmdDashboard() {
+  const { file } = buildDashboard(config);
+  console.log(`Dashboard: ${rel(file)}`);
+}
+
+function cmdCi() {
+  const [what, target] = flags._;
+  if (what !== 'init' || (target && target !== 'github')) { console.error('Usage: atf ci init github [--shards 4] [--provider claude]'); process.exit(1); }
+  const shards = typeof flags.shards === 'string' ? Number(flags.shards) : 4;
+  const provider = typeof flags.provider === 'string' ? flags.provider : config.provider === 'none' ? 'claude' : config.provider;
+  const file = join(ROOT, '.github', 'workflows', 'atf.yml');
+  if (existsSync(file) && !flags.force) { console.error(`${rel(file)} exists. Use --force to overwrite.`); process.exit(1); }
+  mkdirSync(join(file, '..'), { recursive: true });
+  writeFileSync(file, githubWorkflow({ shards, provider }));
+  console.log(`Wrote ${rel(file)}: ${shards} shards, provider ${provider}. Add the secrets it names in the repository settings.`);
+}
+
+function cmdCodeowners() {
+  const text = codeowners(load());
+  if (flags.write) {
+    const file = join(ROOT, '.github', 'CODEOWNERS');
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, text);
+    console.log(`Wrote ${rel(file)}`);
+  } else process.stdout.write(text);
 }
 
 function runDirFor(id?: string): string {
@@ -210,7 +314,7 @@ function cmdCapabilities() {
 }
 
 function cmdHelp() {
-  console.log(`Agent Test Framework (ATF) 0.1.0
+  console.log(`Agent Test Framework (ATF) 0.2.0
 
 Usage: node atf/bin/atf.mjs <command>   (or: npm run atf -- <command>)
 
@@ -220,8 +324,16 @@ Usage: node atf/bin/atf.mjs <command>   (or: npm run atf -- <command>)
   inspect <agent>           Show one agent: objective, criteria, automation, verification
   run [options]             Run agents and report
       --agent <id>          Run one agent (repeat for more); dependencies outside the selection are ignored
+      --affected [--base r] Run only agents a change can affect (default base: origin/main), with reasons
+      --shard i/n           Run this machine's share of the selected agents (dependency groups stay together)
       --parallel [n]        Run up to n agents at once (default: concurrency in atf.config.yaml)
       --provider <name>     claude | copilot | command | none (default: ${config.provider})
+      --no-history          Do not record this run in the history (shards in CI; merge records it)
+  merge <run-folder>...     Merge shard runs into one report [--history]
+  sync-spec                 Fetch remote specs (jira:, testrail:) into .atf/spec-cache
+  dashboard                 Build .atf/dashboard/index.html from the history
+  ci init github            Write .github/workflows/atf.yml [--shards 4] [--provider claude]
+  codeowners [--write]      CODEOWNERS lines from each agent's ownership.github
   report [run-id]           Print a run report (default: the latest run)
   trace [--run id] [--agent id]  Print the event timeline of a run
   approve <agent>           Record the agent's current tests as verified for the current spec

@@ -2,57 +2,145 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "ATF agent specification 0.1",
   "type": "object",
-  "required": ["schema_version", "id", "name", "version", "objective", "acceptance_criteria"],
+  "required": [
+    "schema_version",
+    "id",
+    "name",
+    "version",
+    "objective",
+    "acceptance_criteria"
+  ],
   "additionalProperties": false,
   "properties": {
-    "schema_version": { "const": "0.1" },
-    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
-    "name": { "type": "string", "minLength": 1 },
-    "version": { "type": "string" },
-    "description": { "type": "string" },
-    "objective": { "type": "string", "description": "Path of the human-readable objective, relative to the agent folder" },
+    "schema_version": {
+      "const": "0.1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "objective": {
+      "type": "string",
+      "description": "Path of the human-readable objective, relative to the agent folder"
+    },
     "acceptance_criteria": {
       "type": "object",
-      "required": ["source", "ids"],
+      "required": [
+        "source",
+        "ids"
+      ],
       "additionalProperties": false,
       "properties": {
-        "source": { "type": "string", "description": "Spec file, relative to the repository root" },
-        "prefix": { "type": "string", "default": "AC" },
-        "ids": { "type": "array", "items": { "type": "string" }, "minItems": 1, "uniqueItems": true }
+        "source": {
+          "type": "string",
+          "description": "Where the criteria live: a spec file relative to the repository root (docs/features/coupons.md), jira:<ISSUE-KEY> or testrail:section/<id>"
+        },
+        "prefix": {
+          "type": "string",
+          "default": "AC"
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
       }
     },
     "capabilities": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "allow": { "type": "array", "items": { "enum": ["browser", "shared-page-objects"] } }
+        "allow": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "browser",
+              "shared-page-objects"
+            ]
+          }
+        }
       }
     },
-    "dependencies": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
     "execution": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "timeout": { "type": "string", "pattern": "^[0-9]+(s|m|h)$" },
-        "budget_usd": { "type": "number", "exclusiveMinimum": 0, "description": "Spending limit for one AI session (Claude Code --max-budget-usd)" }
+        "timeout": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h)$"
+        },
+        "budget_usd": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Spending limit for one AI session (Claude Code --max-budget-usd)"
+        }
       }
     },
     "policies": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "automation_changes": { "enum": ["apply", "propose"] },
-        "investigate_failures": { "type": "boolean" }
+        "automation_changes": {
+          "enum": [
+            "apply",
+            "propose"
+          ]
+        },
+        "investigate_failures": {
+          "type": "boolean"
+        }
       }
     },
     "evaluation": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "allow_inconclusive": { "type": "boolean" } }
+      "properties": {
+        "allow_inconclusive": {
+          "type": "boolean"
+        }
+      }
     },
     "ownership": {
       "type": "object",
-      "properties": { "team": { "type": "string" }, "person": { "type": "string" } }
+      "properties": {
+        "team": {
+          "type": "string"
+        },
+        "person": {
+          "type": "string"
+        },
+        "github": {
+          "type": "string",
+          "description": "GitHub team or user for CODEOWNERS, e.g. @org/payments-qa"
+        }
+      }
+    },
+    "watch": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Globs of app paths this agent validates; a change there selects it with --affected"
     }
   }
 }
