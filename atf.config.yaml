@@ -27,6 +27,10 @@ providers:
     command: node
     args: [--import, tsx, atf/test/fake-agent.ts, "{prompt_file}"]
 
+# Paths the quality gates ignore: files other tools write while agents run (logs, caches).
+# Everything else an AI session changes outside its agent's folder is reverted.
+ignore_paths: []
+
 # Which agent results fail the run (exit code 1).
 pipeline:
   fail_on: [failed, error, blocked]

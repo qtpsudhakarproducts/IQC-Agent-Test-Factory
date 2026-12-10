@@ -44,6 +44,7 @@ npm run atf -- run --parallel --provider copilot   # GitHub Copilot CLI (copilot
 npm run atf -- report                    # the latest report (also .atf/runs/<id>/report.html)
 npm run atf -- trace --agent coupon-pricing        # the event timeline of the latest run
 npm run atf -- approve cart-validation   # a person approves an agent's current tests as verified
+npm run atf -- proposals                 # changes agents propose to shared/ (grouped)
 ```
 
 With no provider, the current shop gives:
@@ -68,7 +69,9 @@ agents/<id>/
   agent.yaml             identity, criteria, capabilities, dependencies, policies
   objective.md           what the agent owns, in words
   internal/tests/        the agent's own Playwright tests
-  atf.lock.json          memory: what the tests were verified against (written by ATF or atf approve)
+  atf.lock.json          what the tests were verified against (written by ATF or atf approve)
+  memory.json            known product defects, so they are not investigated again
+  internal/proposals/    proposed changes to shared/ (a person applies them)
 atf/src/                 the framework (TypeScript, run with tsx)
   cli.ts                 commands
   discover.ts            discovery, registry, schema validation, planning, lock
@@ -125,8 +128,13 @@ agent (`atf/test/fake-agent.ts`) as the provider, and checks that ATF:
 
 The real providers were not run in this repository's CI: they need a signed-in `claude` or `copilot`.
 
+## Evaluation
+
+`docs/evaluation.md` has the results of lab runs with real agent sessions: consistency over three
+independent generations, a UI change, a spec change, the framework bugs they found, and a comparison
+with the AI-native setup.
+
 ## Status
 
 Prototype 0.1. Not done yet: worktree isolation (AI sessions take turns under a write lock),
-`update` beyond re-prompting, change-aware selection (`--affected`), a dashboard, and
-proposals to `shared/`.
+applying shared proposals, change-aware selection (`--affected`) and a dashboard.

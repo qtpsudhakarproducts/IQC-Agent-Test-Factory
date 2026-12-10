@@ -15,6 +15,7 @@ const DEFAULTS: Omit<AtfConfig, 'root'> = {
     command: { command: null, args: [] },
   },
   pipeline: { fail_on: ['failed', 'error', 'blocked'] },
+  ignore_paths: [],
 };
 
 export function loadConfig(root: string = ROOT): AtfConfig {

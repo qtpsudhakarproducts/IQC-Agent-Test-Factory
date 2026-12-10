@@ -13,18 +13,20 @@ import type { Agent, FileChange, GuardResult } from './types';
 type Snapshot = Map<string, { hash: string; content: Buffer }>;
 
 /** Remembers the content of every file in the repository (outside build and run folders). */
-export function snapshot(root: string = ROOT): Snapshot {
+export function snapshot(root: string = ROOT, ignore: string[] = []): Snapshot {
   const files: Snapshot = new Map();
   for (const abs of walk(root)) {
+    const p = rel(abs, root);
+    if (ignore.some((i) => p === i || p.startsWith(i.replace(/\/?$/, '/')))) continue;
     const content = readFileSync(abs);
-    files.set(rel(abs, root), { hash: sha256(content), content });
+    files.set(p, { hash: sha256(content), content });
   }
   return files;
 }
 
 /** Files added, changed or removed since the snapshot. */
-export function diffSnapshot(before: Snapshot, root: string = ROOT): FileChange[] {
-  const after = snapshot(root);
+export function diffSnapshot(before: Snapshot, root: string = ROOT, ignore: string[] = []): FileChange[] {
+  const after = snapshot(root, ignore);
   const changes: FileChange[] = [];
   for (const [p, a] of after) {
     const b = before.get(p);
@@ -54,18 +56,43 @@ export function expectations(source: string): string[] {
 const countOf = (list: string[]): Map<string, number> => list.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map<string, number>());
 const FORBIDDEN = /\b(?:test|it|describe)\.(?:skip|fixme|only|fail)\s*\(|\btest\.describe\.(?:skip|fixme|only)\s*\(/;
 
-/** Problems with a change to one test file. An empty list means the change is allowed. */
-export function checkTestChange(before: string, after: string): string[] {
+/** The quoted string values inside one expectation, e.g. toHaveText('₹900') → ['₹900']. */
+const literalsOf = (expectation: string): string[] => [...expectation.matchAll(/(['"`])((?:(?!\1).)+)\1/g)].map((m) => m[2]);
+
+/** True when a value appears in the spec, word for word or as words the spec uses. */
+export function traced(value: string, specText: string): boolean {
+  const spec = specText.replace(/\s+/g, ' ');
+  if (spec.includes(value)) return true;
+  const words = new Set(spec.split(/[^\p{L}\p{N}₹%]+/u).filter(Boolean));
+  const tokens = value.split(/[^\p{L}\p{N}₹%]+/u).filter(Boolean);
+  return tokens.length > 0 && tokens.every((t) => words.has(t));
+}
+
+/**
+ * Problems with a change to one test file. An empty list means the change is allowed.
+ * An expected value may only disappear when the spec no longer contains it (the spec changed);
+ * an expected value the spec still states is protected. Without specText every value is protected.
+ */
+export function checkTestChange(before: string, after: string, specText?: string): string[] {
   const problems: string[] = [];
   if (before) {
     const was = countOf(expectations(before));
     const now = countOf(expectations(after));
+    let retired = 0;
     for (const [e, n] of was) {
-      if ((now.get(e) || 0) < n) problems.push(`removed or changed the expected value ${e}`);
+      const lost = n - (now.get(e) || 0);
+      if (lost <= 0) continue;
+      const values = literalsOf(e);
+      // Exact match only: a value counts as retired only when the spec no longer contains it word for word.
+      const spec = specText?.replace(/\s+/g, ' ');
+      const outdated = spec !== undefined && values.length > 0 && values.every((v) => !spec.includes(v));
+      if (outdated) retired += lost;
+      else problems.push(`removed or changed the expected value ${e}${specText !== undefined ? ', which the spec still states' : ''}`);
     }
     const expectsBefore = (before.match(/\bexpect\s*\(/g) || []).length;
     const expectsAfter = (after.match(/\bexpect\s*\(/g) || []).length;
-    if (expectsAfter < expectsBefore) problems.push(`reduced the number of expect() calls from ${expectsBefore} to ${expectsAfter}`);
+    // Only expectations the spec retired may go away; every other expect() must stay.
+    if (expectsAfter < expectsBefore - retired) problems.push(`reduced the number of expect() calls from ${expectsBefore} to ${expectsAfter}`);
   }
   if (FORBIDDEN.test(after) && !(before && FORBIDDEN.test(before))) problems.push('added test.skip, test.fixme, test.only or test.fail');
   return problems;
@@ -84,18 +111,8 @@ export function untaggedTests(source: string, ids: string[]): string[] {
 
 /** Expected string values in a test file that cannot be traced to the spec text. */
 export function untracedValues(source: string, specText: string): string[] {
-  const spec = specText.replace(/\s+/g, ' ');
-  const words = new Set(spec.split(/[^\p{L}\p{N}₹%]+/u).filter(Boolean));
   const out = new Set<string>();
-  for (const e of expectations(source)) {
-    for (const m of e.matchAll(/(['"`])((?:(?!\1).)+)\1/g)) {
-      const value = m[2];
-      if (spec.includes(value)) continue;
-      const tokens = value.split(/[^\p{L}\p{N}₹%]+/u).filter(Boolean);
-      if (tokens.length && tokens.every((t) => words.has(t))) continue;
-      out.add(value);
-    }
-  }
+  for (const e of expectations(source)) for (const v of literalsOf(e)) if (!traced(v, specText)) out.add(v);
   return [...out];
 }
 
@@ -120,7 +137,7 @@ export function enforce(
       if (ch.kind === 'removed') reasons.push('deleted a test file');
       else {
         const after = ch.after ?? '';
-        reasons.push(...checkTestChange(ch.before || '', after));
+        reasons.push(...checkTestChange(ch.before || '', after, specText));
         const untagged = untaggedTests(after, ids);
         if (untagged.length) reasons.push(`tests without a criterion tag (${ids.join(', ')}): ${untagged.join('; ')}`);
         const untraced = untracedValues(after, specText);

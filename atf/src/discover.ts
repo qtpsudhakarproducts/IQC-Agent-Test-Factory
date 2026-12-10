@@ -147,10 +147,14 @@ export interface Lock {
 }
 
 export function fingerprint(agent: Agent): Fingerprint {
+  // The spec part covers only what this agent depends on: its own criteria and the spec's tables
+  // (products, codes, worked examples). A change to another agent's criterion does not make it stale.
+  const specText = readText(agent.specFile);
+  const tables = specText.split(/\r?\n/).filter((l) => l.trim().startsWith('|')).join('\n');
   return {
     definition: sha256(readText(join(agent.dir, 'agent.yaml'))),
     objective: sha256(agent.objective),
-    spec: sha256(readText(agent.specFile)),
+    spec: sha256(agent.criteria.map((c) => `${c.id}: ${c.text}`).join('\n') + '\n' + tables),
   };
 }
 
@@ -168,6 +172,14 @@ export const writeLock = (agent: Agent, data: Lock): void => writeJson(lockFile(
  *   update:   the spec, objective or definition changed since the automation was verified
  *   fast:     automation is verified for the current spec: run it with no AI
  */
+// agents/<id>/memory.json: verified learnings that save AI work on later runs (reviewable, versioned).
+export interface Memory {
+  known_defects: { test: string; expected: string; received: string; classification: 'product-defect'; reason: string; first_seen_run: string }[];
+}
+export const memoryFile = (agent: Agent): string => join(agent.dir, 'memory.json');
+export const readMemory = (agent: Agent): Memory => ({ known_defects: [], ...(readJson<Memory>(memoryFile(agent)) || {}) });
+export const writeMemory = (agent: Agent, memory: Memory): void => writeJson(memoryFile(agent), memory);
+
 export function planPath(agent: Agent): Plan {
   const files = automationFiles(agent);
   if (files.length === 0) return { path: 'generate', reason: 'no internal automation yet' };

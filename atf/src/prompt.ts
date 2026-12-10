@@ -49,10 +49,11 @@ export function buildPrompt(agent: Agent, task: Task, ctx: { reason?: string; fa
   const output = task === 'investigate'
     ? `## Your output file
 Write JSON to ${ctx.outputFile}:
-{ "failures": [ { "test": "<exact test title>", "classification": "product-defect|test-defect|environment", "reason": "<one sentence>", "changed": true|false } ] }`
+{ "failures": [ { "test": "<exact test title>", "classification": "product-defect|test-defect|environment", "reason": "<one sentence>", "changed": true|false } ],
+  "notes": "<questions or decisions for the QA engineer, if any>" }`
     : `## Your claims file
 Write JSON to ${ctx.outputFile}:
-{ "criteria": [ { "id": "<criterion id>", "status": "passed|failed|inconclusive", "tests": ["<test title>"] } ], "notes": "<anything a person should know>" }
+{ "criteria": [ { "id": "<criterion id>", "status": "passed|failed|inconclusive", "tests": ["<test title>"] } ], "notes": "<questions or decisions for the QA engineer, if any>" }
 ATF runs your tests again itself and compares; a claim it cannot reproduce is reported as unsupported.`;
 
   return `# ATF task for agent "${agent.id}" (${agent.def.name})
@@ -75,7 +76,11 @@ Expected values come from ${rel(agent.specFile)} (including its worked examples)
 - Your tests now:
 ${existing}
 - Import test and expect from the shared fixture: import { test, expect } from '../../../../shared/fixtures';
-- Drive the page only through the shared page object shared/pages/checkout.page.ts (the "checkout" fixture). If it lacks a method you need, use page locators in your test and mention it in your notes; do not edit shared/.
+- Drive the page through the shared page object shared/pages/checkout.page.ts (the "checkout" fixture). You may not edit shared/.
+  If shared/ needs a change (a missing method, a locator that no longer matches), write the whole proposed file to
+  ${agent.relDir}/internal/proposals/<its path>, for example ${agent.relDir}/internal/proposals/shared/pages/checkout.page.ts,
+  and say why in your output file. ATF collects proposals from every agent for a person to apply once.
+  Until then you may work around it in your own test file.
 
 ## Project rules (AGENTS.md)
 ${rules.trim()}

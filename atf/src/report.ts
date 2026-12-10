@@ -21,6 +21,14 @@ export function markdown(summary: RunSummary, results: AgentResult[]): string {
     const n = (s: string): number => c.filter((x) => x.status === s).length;
     out.push(`| ${r.agent_id} | ${r.path || '-'} | ${ICON[r.status || ''] || ''} ${r.status} | ${n('passed')} passed, ${n('failed')} failed, ${n('inconclusive')} uncovered | ${secs(r.duration_ms)} |`);
   }
+  if (summary.proposals?.length) {
+    out.push('', '## Proposed changes to shared capabilities', '');
+    for (const p of summary.proposals) {
+      const who = p.variants.map((v) => v.agents.join(' + ')).join(' / ');
+      out.push(`- **${p.target}**: ${p.variants.length === 1 ? 'one proposal' : `${p.variants.length} different proposals`} from ${who}`);
+      for (const v of p.variants) out.push(`  - ${v.files.join(', ')}`);
+    }
+  }
   for (const r of results) out.push('', ...agentSection(r));
   return out.join('\n') + '\n';
 }
@@ -61,6 +69,11 @@ function agentSection(r: AgentResult): string[] {
     for (const s of r.sessions) out.push(`- ${s.task}: ${s.ok ? 'ok' : `failed (${s.error})`} · ${secs(s.usage?.duration_ms)}${s.usage?.cost_usd != null ? ` · $${s.usage.cost_usd.toFixed(3)}` : ''}${s.usage?.turns ? ` · ${s.usage.turns} turns` : ''} · transcript: ${s.transcript}`);
     out.push('');
   }
+  if (r.notes?.length) {
+    out.push('Notes from the agent (for the QA engineer):');
+    for (const n of r.notes) out.push(`- (${n.session}) ${n.text}`);
+    out.push('');
+  }
   if (r.warnings?.length) {
     out.push('Warnings:');
     for (const w of r.warnings) out.push(`- ${w}`);
@@ -79,10 +92,11 @@ export function html(summary: RunSummary, results: AgentResult[]): string {
     const fails = (r.failures || []).map((f) => `<li><b>${esc(f.test)}</b>: ${esc(f.classification)} <small>(${esc(f.source)})</small>. ${esc(f.reason)}${f.disputed ? `<br><i>Disputed: ${esc(f.disputed)}</i>` : ''}</li>`).join('');
     const reverted = (r.automation_change?.reverted || []).map((v) => `<li>Reverted ${esc(v.path)}: ${esc(v.reasons.join('; '))}</li>`).join('');
     const warn = (r.warnings || []).map((w) => `<li>${esc(w)}</li>`).join('');
+    const notes = (r.notes || []).map((n) => `<li><small>${esc(n.session)}</small> ${esc(n.text)}</li>`).join('');
     return `<section><h2>${esc(r.agent_id)} ${badge(r.status)} <small>${esc(r.path || '')}</small></h2>
 ${r.blocked_reason ? `<p>Blocked: ${esc(r.blocked_reason)}</p>` : ''}${r.error ? `<pre>${esc(r.error.slice(0, 1500))}</pre>` : ''}
 ${rows ? `<table><tr><th>Acceptance criterion</th><th>Status</th><th>Tests</th></tr>${rows}</table>` : ''}
-${fails ? `<h3>Failures</h3><ul>${fails}</ul>` : ''}${reverted ? `<h3>Quality gates</h3><ul>${reverted}</ul>` : ''}${warn ? `<h3>Warnings</h3><ul>${warn}</ul>` : ''}</section>`;
+${fails ? `<h3>Failures</h3><ul>${fails}</ul>` : ''}${reverted ? `<h3>Quality gates</h3><ul>${reverted}</ul>` : ''}${notes ? `<h3>Notes from the agent</h3><ul>${notes}</ul>` : ''}${warn ? `<h3>Warnings</h3><ul>${warn}</ul>` : ''}</section>`;
   }).join('\n');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>ATF run ${esc(summary.run_id)}</title>
 <style>body{font:15px/1.45 system-ui,Segoe UI,sans-serif;max-width:1100px;margin:24px auto;padding:0 16px;color:#0f172a}
@@ -92,5 +106,6 @@ small{color:#64748b}pre{background:#f8fafc;padding:8px;overflow:auto}</style></h
 <h1>ATF run ${badge(summary.outcome)}</h1>
 <p>${esc(summary.run_id)} · provider ${esc(summary.provider)} · concurrency ${summary.concurrency} · ${secs(summary.duration_ms)}</p>
 <table><tr><th>Agent</th><th>Path</th><th>Status</th><th>Time</th></tr>${summary.agents.map((a) => `<tr><td>${esc(a.id)}</td><td>${esc(a.path || '-')}</td><td>${badge(a.status)}</td><td>${secs(a.duration_ms)}</td></tr>`).join('')}</table>
+${(summary.proposals || []).length ? `<section><h2>Proposed changes to shared capabilities</h2><ul>${(summary.proposals || []).map((p) => `<li><b>${esc(p.target)}</b>: ${p.variants.map((v) => `${esc(v.agents.join(' + '))} <small>(${esc(v.files.join(', '))})</small>`).join(' / ')}</li>`).join('')}</ul></section>` : ''}
 ${cards}</body></html>`;
 }

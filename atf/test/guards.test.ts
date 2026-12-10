@@ -83,3 +83,41 @@ test('provider commands carry the tool allowlist and the denylist', async () => 
   assert.ok(copilot.args.some((a) => a.startsWith('--allow-tool=') && a.includes('shell(npx playwright test:*)')));
   assert.ok(copilot.args.some((a) => a.startsWith('--deny-tool=') && a.includes('shell(git:*)')));
 });
+
+test('an expected value the spec no longer states may be updated; one it still states may not', () => {
+  const t = "await expect(checkout.couponMessage).toHaveText('This coupon has expired.');\nawait expect(checkout.total).toHaveText('₹1000');";
+  const newSpec = 'rejected with "This coupon is no longer available." | ₹1000 |';
+  const updated = t.replace('This coupon has expired.', 'This coupon is no longer available.');
+  assert.deepEqual(checkTestChange(t, updated, newSpec), []);
+  assert.ok(checkTestChange(t, updated.replace("'₹1000'", "'₹999'"), newSpec).some((p) => p.includes("toHaveText('₹1000')")));
+  // Deleting the retired assertion without a replacement is still allowed; deleting a live one is not.
+  assert.deepEqual(checkTestChange(t, t.split('\n')[1], newSpec), []);
+  assert.ok(checkTestChange(t, t.split('\n')[0], newSpec).length > 0);
+});
+
+test('a retired message counts as retired even when the spec still uses its words elsewhere', () => {
+  const t = "await expect(m).toHaveText('This coupon has expired.');";
+  const spec = 'EXPIRED20 | Expired | This coupon is no longer available. An expired coupon has a status.';
+  assert.deepEqual(checkTestChange(t, t.replace('This coupon has expired.', 'This coupon is no longer available.'), spec), []);
+});
+
+test('an agreed classification keeps the expected and received values (so memory can match it)', () => {
+  const own = classify(failing('Expected: "₹100"\nReceived: "₹200"'), 'discount ₹100');
+  const final = reconcile(own, { classification: 'product-defect', reason: 'doubled discount' });
+  assert.equal(final.source, 'agent');
+  assert.equal(final.expected, '"₹100"');
+  assert.equal(final.received, '"₹200"');
+});
+
+test("a change to another agent's criterion does not make an agent stale", async () => {
+  const { discover, fingerprint } = await import('../src/discover');
+  const { loadConfig } = await import('../src/config');
+  const agents = discover(loadConfig()).agents;
+  const pricing = agents.find((a) => a.id === 'coupon-pricing')!;
+  const rejections = agents.find((a) => a.id === 'coupon-rejections')!;
+  const before = { p: fingerprint(pricing).spec, r: fingerprint(rejections).spec };
+  // The spec's AC-5 wording changes: only coupon-rejections owns AC-5.
+  const changed = (a: typeof rejections) => ({ ...a, criteria: a.criteria.map((c) => (c.id === 'AC-5' ? { ...c, text: 'An expired coupon is rejected with "This coupon is no longer available."' } : c)) });
+  assert.equal(fingerprint(changed(pricing)).spec, before.p);
+  assert.notEqual(fingerprint(changed(rejections)).spec, before.r);
+});

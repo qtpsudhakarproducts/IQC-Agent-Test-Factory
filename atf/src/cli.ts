@@ -6,6 +6,7 @@ import { loadConfig } from './config';
 import { discover, planPath, automationFiles, readLock, writeLock, fingerprint, automationHash } from './discover';
 import { CAPABILITIES } from './capabilities';
 import { runAgents } from './scheduler';
+import { collectProposals } from './proposals';
 import type { AtfEvent, ProviderName } from './types';
 
 interface Flags {
@@ -32,6 +33,7 @@ const commands: Record<string, () => void | Promise<void>> = {
   report: cmdReport,
   trace: cmdTrace,
   approve: cmdApprove,
+  proposals: cmdProposals,
   capabilities: cmdCapabilities,
   help: cmdHelp,
 };
@@ -127,6 +129,7 @@ async function cmdRun() {
     const extra = e.state === 'planning' ? `${e.path}: ${e.reason}`
       : e.state === 'completed' ? `${e.status}${e.reason ? ` (${e.reason})` : ''}`
       : e.state === 'guard' ? `reverted ${e.reverted}: ${e.reasons.join('; ')}`
+      : e.state === 'investigating' && e.skipped ? `skipped: ${e.reason}`
       : e.state === 'preparing' || e.state === 'investigating' ? `${e.task} with ${e.provider}`
       : e.state === 'executing' ? (e.rerun ? 'rerun after repair' : 'running tests, no AI')
       : e.state === 'evaluating' ? `${e.tests} test(s) against the acceptance criteria` : '';
@@ -149,6 +152,7 @@ async function cmdRun() {
     console.log(line);
     for (const f of r.failures || []) console.log(`      ${f.classification}: ${f.test}. ${f.reason}`);
     for (const v of r.automation_change?.reverted || []) console.log(`      reverted by ATF: ${v.path} (${v.reasons.join('; ')})`);
+    if (r.notes?.length) console.log(`      ${r.notes.length} note(s) from the agent for the QA engineer: see the report`);
   }
   console.log(`\nRun ${summary.outcome.toUpperCase()}. Report: ${rel(join(runDir, 'report.md'))} (and report.html)`);
   process.exit(summary.outcome === 'passed' ? 0 : 1);
@@ -192,6 +196,15 @@ function cmdApprove() {
   console.log(`Commit ${rel(join(a.dir, 'atf.lock.json'))} with them.`);
 }
 
+function cmdProposals() {
+  const list = collectProposals(load());
+  if (!list.length) return console.log('No proposed changes to shared capabilities.');
+  for (const p of list) {
+    console.log(`${p.target}: ${p.variants.length === 1 ? 'one proposal' : `${p.variants.length} different proposals`}`);
+    for (const v of p.variants) console.log(`  ${v.agents.join(' + ')}: ${v.files.join(', ')}`);
+  }
+}
+
 function cmdCapabilities() {
   for (const [name, c] of Object.entries(CAPABILITIES)) console.log(`  ${name.padEnd(22)} ${c.description}`);
 }
@@ -212,5 +225,6 @@ Usage: node atf/bin/atf.mjs <command>   (or: npm run atf -- <command>)
   report [run-id]           Print a run report (default: the latest run)
   trace [--run id] [--agent id]  Print the event timeline of a run
   approve <agent>           Record the agent's current tests as verified for the current spec
+  proposals                 List changes agents propose to shared capabilities (shared/)
   capabilities              List the capabilities agents can be given`);
 }

@@ -20,6 +20,8 @@ export interface AtfConfig {
   provider: ProviderName;
   providers: Record<string, ProviderConfig>;
   pipeline: { fail_on: AgentStatus[] };
+  /** Paths the quality gates do not watch (tools that write while agents run). */
+  ignore_paths: string[];
 }
 
 /** agent.yaml after defaults are applied. */
@@ -108,6 +110,7 @@ export interface Claims {
 }
 
 export interface Investigation {
+  notes?: string;
   failures?: { test: string; classification: Classification; reason?: string; changed?: boolean }[];
 }
 
@@ -125,7 +128,7 @@ export interface FailureReport extends Verdict {
   tags: string[];
   error: string;
   evidence: Evidence[];
-  source: 'atf' | 'agent';
+  source: 'atf' | 'agent' | 'memory';
   disputed?: string;
   atf?: Classification;
 }
@@ -194,6 +197,8 @@ export interface AgentResult {
   automation_change?: { attempted: boolean; applied: string[]; proposed: string[]; reverted: Reverted[] };
   unsupported_claims?: { id: string; claimed: string; observed: string }[];
   warnings: string[];
+  /** What the agent wrote for a person: questions, decisions, observations. */
+  notes?: { session: string; text: string }[];
   sessions?: SessionRecord[];
   evaluation?: { status: string; evaluator_version: string };
   execution?: { report: string; log: string; tests: Pick<TestResult, 'title' | 'status' | 'tags' | 'duration'>[] };
@@ -218,6 +223,7 @@ export interface RunSummary {
   agents: { id: string; version?: string; status: AgentStatus | null; path?: string | null; duration_ms?: number }[];
   counts: Record<string, number>;
   outcome: 'passed' | 'failed';
+  proposals?: { target: string; variants: { hash: string; agents: string[]; files: string[] }[] }[];
 }
 
 /** Messages between the scheduler and an agent worker. */

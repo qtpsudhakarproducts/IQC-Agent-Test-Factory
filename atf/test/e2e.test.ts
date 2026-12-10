@@ -4,7 +4,7 @@
 // disputed classifications and unsupported claims.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -73,10 +73,20 @@ test('changing an expected value to match the app is reverted, and the bug stays
   assert.equal(readFileSync(join(dir, file), 'utf8'), readFileSync(join(repo, file), 'utf8'));
 });
 
-test('generated tests that pass the gates are recorded as verified (atf.lock.json)', () => {
-  const lock = JSON.parse(readFileSync(join(dir, 'agents/coupon-rejections/atf.lock.json'), 'utf8'));
-  assert.match(lock.verified_by, /command/);
-  assert.deepEqual(lock.tests, ['agents/coupon-rejections/internal/tests/coupon-rejections.spec.ts']);
+test('a session that broke a rule does not verify its tests', () => {
+  // The scripted agent edited the spec, so its generated tests are kept but not trusted.
+  assert.equal(existsSync(join(dir, 'agents/coupon-rejections/atf.lock.json')), false);
   const plan = execFileSync(process.execPath, ['--import', 'tsx', 'atf/src/cli.ts', 'plan'], { cwd: dir, encoding: 'utf8' });
-  assert.match(plan, /coupon-rejections\s+fast/);
+  assert.match(plan, /coupon-rejections\s+fast .*never verified/);
+});
+
+test('a known product defect is remembered and not investigated again', () => {
+  const memory = JSON.parse(readFileSync(join(dir, 'agents/coupon-pricing/memory.json'), 'utf8'));
+  assert.ok(memory.known_defects.some((k: { test: string }) => k.test === 'SAVE10 gives 10% off the subtotal'));
+  spawnSync(process.execPath, ['--import', 'tsx', 'atf/src/cli.ts', 'run', '--agent', 'coupon-pricing', '--provider', 'command'], { cwd: dir, encoding: 'utf8', timeout: 300_000 });
+  const runId = readFileSync(join(dir, '.atf', 'latest'), 'utf8').trim();
+  const r: AgentResult = JSON.parse(readFileSync(join(dir, '.atf', 'runs', runId, 'coupon-pricing', 'result.json'), 'utf8'));
+  assert.equal(r.status, 'failed');
+  assert.equal(r.sessions!.length, 0, 'no AI session for known defects');
+  assert.ok(r.failures.every((f) => f.source === 'memory' && f.classification === 'product-defect'));
 });

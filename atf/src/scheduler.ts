@@ -6,6 +6,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, newRunId, parseDuration, sleep, writeJson } from './util';
 import { writeReports } from './report';
+import { collectProposals } from './proposals';
 import type { Agent, AgentResult, AtfConfig, AtfEvent, FromWorker, ProviderName, RunSummary, ToWorker } from './types';
 
 const WORKER = new URL('./worker.ts', import.meta.url);
@@ -104,6 +105,7 @@ export async function runAgents({ config, agents, selected, providerName, concur
   await env.stop();
   const ordered = selected.map((a) => results.get(a.id)!);
   const summary = summarize({ runId, started, ordered, providerName, concurrency, config });
+  summary.proposals = collectProposals(agents);
   writeJson(join(runDir, 'summary.json'), summary);
   writeReports(runDir, summary, ordered);
   return { runId, runDir, summary, results: ordered };

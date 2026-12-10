@@ -45,5 +45,5 @@ export function reconcile(
   if (own.classification === 'product-defect' && agentVerdict.classification !== 'product-defect') {
     return { ...own, source: 'atf', disputed: `The agent said "${agentVerdict.classification}" (${agentVerdict.reason || 'no reason'}), but the expected value comes from the spec.` };
   }
-  return { classification: agentVerdict.classification, reason: agentVerdict.reason || '', source: 'agent', atf: own.classification };
+  return { classification: agentVerdict.classification, reason: agentVerdict.reason || '', source: 'agent', atf: own.classification, expected: own.expected, received: own.received };
 }

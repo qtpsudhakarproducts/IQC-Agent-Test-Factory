@@ -9,7 +9,17 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ]
   },
-  "include": ["atf/**/*.ts", "shared/**/*.ts", "agents/**/*.ts", "playwright.config.ts"]
+  "include": [
+    "atf/**/*.ts",
+    "shared/**/*.ts",
+    "agents/**/*.ts",
+    "playwright.config.ts"
+  ],
+  "exclude": [
+    "agents/*/internal/proposals/**"
+  ]
 }
