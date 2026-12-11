@@ -67,7 +67,7 @@ export async function openPullRequests(results: AgentResult[], dirs: Record<stri
           '',
           ...(r.notes || []).map((n) => `> Agent note (${n.session}): ${n.text}`),
           '',
-          'Opened by the Agent Test Framework. CODEOWNERS decides who reviews.',
+          'Opened by the Agent Test Factory. CODEOWNERS decides who reviews.',
         ].join('\n');
         const res = await fetch(`${api}/repos/${slug}/pulls`, {
           method: 'POST',

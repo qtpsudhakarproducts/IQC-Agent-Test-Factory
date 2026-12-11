@@ -1,8 +1,8 @@
 {
-  "name": "agentic-test",
+  "name": "iqc-agent-test-factory",
   "version": "0.1.0",
   "private": true,
-  "description": "Agent Test Framework (ATF) prototype: a runner that executes validation agents the way a test runner executes tests.",
+  "description": "Agent Test Factory (ATF) prototype: a runner that executes validation agents the way a test runner executes tests.",
   "type": "module",
   "bin": {
     "atf": "atf/bin/atf.mjs"

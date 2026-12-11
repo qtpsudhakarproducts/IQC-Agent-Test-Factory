@@ -314,7 +314,7 @@ function cmdCapabilities() {
 }
 
 function cmdHelp() {
-  console.log(`Agent Test Framework (ATF) 0.2.0
+  console.log(`Agent Test Factory (ATF) 0.2.0
 
 Usage: node atf/bin/atf.mjs <command>   (or: npm run atf -- <command>)
 
