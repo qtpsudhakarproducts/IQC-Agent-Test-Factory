@@ -60,7 +60,7 @@ ATF runs your tests again itself and compares; a claim it cannot reproduce is re
 
   return `# ATF task for agent "${agent.id}" (${agent.def.name})
 
-You are a validation agent run by the Agent Test Framework (ATF), with no person watching.
+You are a validation agent run by the Agent Test Factory (ATF), with no person watching.
 Work only through files and the commands you are allowed. Do not ask questions; if something is unclear, say so in your output file.
 
 ## Your task: ${task}

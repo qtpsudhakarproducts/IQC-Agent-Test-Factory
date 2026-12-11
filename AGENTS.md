@@ -1,6 +1,6 @@
 # Instructions for AI agents
 
-This repository is a prototype of the Agent Test Framework (ATF): a runner that executes
+This repository is a prototype of the Agent Test Factory (ATF): a framework that executes
 validation agents the way a test runner executes tests. Each agent owns a validation objective
 and its own tests; ATF runs the agents, runs their tests, judges the results and keeps the rules.
 A person (the QA engineer) owns the spec and every decision ATF cannot make.

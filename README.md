@@ -1,4 +1,4 @@
-# Agentic-Test: Agent Test Framework (ATF) 0.2
+# IQC Agent Test Factory (ATF) 0.2
 
 A test framework runs tests. **ATF runs agents, and the agents own the tests.**
 

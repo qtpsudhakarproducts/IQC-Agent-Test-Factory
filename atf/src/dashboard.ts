@@ -64,7 +64,7 @@ table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #e2e8f0;
 .dot{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:3px}.b{color:#fff;border-radius:4px;padding:1px 7px;font-size:13px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}
 </style></head><body>
-<h1>Agent Test Framework</h1>
+<h1>Agent Test Factory</h1>
 <div class="muted">${runs.length} run(s) recorded${last ? ` · last run ${esc(last.run)} on ${esc(last.branch || 'unknown branch')}` : ''} · built ${esc(new Date().toISOString())}</div>
 <div class="kpis">
 <div class="kpi"><span class="muted">Last outcome</span><b style="color:${last ? COLOR[last.outcome] : '#64748b'}">${esc(last?.outcome || 'none')}</b></div>

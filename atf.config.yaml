@@ -1,4 +1,4 @@
-# Agent Test Framework configuration (schema 0.2)
+# Agent Test Factory configuration (schema 0.2)
 
 agents_dir: agents
 

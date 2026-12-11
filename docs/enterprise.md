@@ -1,6 +1,6 @@
 # ATF at enterprise scale (0.2)
 
-How the Agent Test Framework runs a large suite: 5,000 tests become 100 to 200 agents owned by
+How the Agent Test Factory runs a large suite: 5,000 tests become 100 to 200 agents owned by
 teams. Most tests run as plain Playwright with no AI. AI sessions start only for an agent whose
 spec or code changed, and for a new failure. So AI cost follows the rate of change, not the size
 of the suite.
